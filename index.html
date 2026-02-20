@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KARTE Blocks 100問100答マスターハブ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #fcfbf9;
+            color: #44403c;
+        }
+        
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f1f0ea;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background-color: #d6d3c9;
+            border-radius: 3px;
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .option-btn {
+            transition: all 0.2s ease;
+        }
+        .option-btn:hover:not(:disabled) {
+            background-color: #f5f5f4;
+            border-color: #a8a29e;
+        }
+        .option-btn.correct {
+            border-color: #84cc16;
+            background-color: #ecfccb;
+            color: #365314;
+        }
+        .option-btn.wrong {
+            border-color: #ef4444;
+            background-color: #fee2e2;
+            color: #7f1d1d;
+        }
+    </style>
+    <!-- Chosen Palette: Stone & Earth (落ち着いた学習環境を演出) -->
+    <!-- Application Structure Plan: 
+         1. Dashboard View: 100問の構成（カテゴリ分布と難易度推移）をChart.jsで可視化し、全体像を把握。
+         2. Explorer View: 全100問を検索・フィルタリング可能なリスト形式で提供。辞書的な活用。
+         3. Quiz Mode: 100問からランダムに10問を抽出。即時フィードバックと解説を表示し、定着を促進。
+          rationale: 100問という膨大な情報を「見る(Dashboard)」「探す(Explorer)」「解く(Quiz)」の3軸で整理することで、初心者でも迷わず学習を継続できるようにしました。
+    -->
+    <!-- Visualization & Content Choices:
+         - カテゴリ分布 -> ドーナツチャート (Chart.js)
+         - 知識深度ロードマップ -> 積み上げ棒グラフ (Chart.js)
+         - 問題提示 -> 動的なHTMLカード。
+         - インタラクション -> Vanilla JSによる状態管理とDOM更新。
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <nav class="bg-white border-b border-stone-200 sticky top-0 z-50 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center cursor-pointer" onclick="app.navigate('dashboard')">
+                    <span class="text-xl font-bold text-stone-700">Blocks<span class="text-stone-400 font-light">Quest</span></span>
+                </div>
+                <div class="flex space-x-1 md:space-x-4 items-center">
+                    <button onclick="app.navigate('dashboard')" class="nav-btn px-3 py-2 text-sm font-medium border-b-2 border-transparent hover:text-stone-900" id="nav-dashboard">概要</button>
+                    <button onclick="app.navigate('explore')" class="nav-btn px-3 py-2 text-sm font-medium border-b-2 border-transparent hover:text-stone-900" id="nav-explore">全100問リスト</button>
+                    <button onclick="app.navigate('quiz')" class="nav-btn bg-stone-800 text-white hover:bg-stone-700 px-4 py-2 rounded-md text-sm font-medium transition-all shadow-md ml-2" id="nav-quiz">テストに挑戦</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+        
+        <!-- DASHBOARD -->
+        <div id="view-dashboard" class="fade-in space-y-10">
+            <header class="text-center max-w-3xl mx-auto">
+                <h1 class="text-3xl md:text-4xl font-bold text-stone-800 mb-4">KARTE Blocks 100問100答</h1>
+                <p class="text-lg text-stone-600 leading-relaxed">
+                    BMSの概念から、テクニカルな実装、ABテストの評価まで。<br>
+                    KARTE Blocksを使いこなすための全知識を網羅したナレッジハブです。
+                </p>
+            </header>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-stone-100 flex flex-col">
+                    <h2 class="text-lg font-bold text-stone-700 mb-4">学習領域の構成</h2>
+                    <div class="flex-grow flex items-center justify-center">
+                        <div class="chart-container">
+                            <canvas id="topicChart"></canvas>
+                        </div>
+                    </div>
+                    <p class="text-xs text-stone-400 mt-4 text-center">基礎から応用まで、4つのカテゴリが25問ずつ均等に配置されています。</p>
+                </div>
+
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-stone-100 flex flex-col">
+                    <h2 class="text-lg font-bold text-stone-700 mb-4">スキル習得の深さ</h2>
+                    <div class="flex-grow flex items-center justify-center">
+                        <div class="chart-container">
+                            <canvas id="difficultyChart"></canvas>
+                        </div>
+                    </div>
+                    <p class="text-xs text-stone-400 mt-4 text-center">設問番号が進むにつれ、より技術的・実践的なトピックへと深化します。</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="bg-stone-50 p-6 rounded-xl text-center border border-stone-200">
+                    <div class="text-4xl font-black text-stone-700">100</div>
+                    <div class="text-xs text-stone-500 uppercase tracking-widest mt-2">Questions</div>
+                </div>
+                <div class="bg-stone-50 p-6 rounded-xl text-center border border-stone-200">
+                    <div class="text-4xl font-black text-stone-700">4</div>
+                    <div class="text-xs text-stone-500 uppercase tracking-widest mt-2">Categories</div>
+                </div>
+                <div class="bg-stone-50 p-6 rounded-xl text-center border border-stone-200">
+                    <div class="text-4xl font-black text-stone-700">100%</div>
+                    <div class="text-xs text-stone-500 uppercase tracking-widest mt-2">Coverage</div>
+                </div>
+                <button onclick="app.navigate('quiz')" class="bg-stone-800 p-6 rounded-xl text-center shadow-lg hover:bg-stone-700 transition-colors group">
+                    <div class="text-4xl font-black text-white group-hover:scale-110 transition-transform">GO</div>
+                    <div class="text-xs text-stone-300 uppercase tracking-widest mt-2">Start Quiz</div>
+                </button>
+            </div>
+        </div>
+
+        <!-- EXPLORER -->
+        <div id="view-explore" class="hidden fade-in space-y-6">
+            <header class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                    <h2 class="text-2xl font-bold text-stone-800">全問エクスプローラ</h2>
+                    <p class="text-stone-600">キーワードやカテゴリで問題を絞り込み、詳細な解説を確認できます。</p>
+                </div>
+                <div class="flex gap-2 overflow-x-auto pb-2 md:pb-0 custom-scroll">
+                    <button onclick="app.filter('all')" class="filter-btn active bg-stone-800 text-white px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap" data-filter="all">全て</button>
+                    <button onclick="app.filter('basic')" class="filter-btn bg-stone-100 text-stone-600 hover:bg-stone-200 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap" data-filter="basic">基礎 (Q1-25)</button>
+                    <button onclick="app.filter('tech')" class="filter-btn bg-stone-100 text-stone-600 hover:bg-stone-200 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap" data-filter="tech">技術 (Q26-50)</button>
+                    <button onclick="app.filter('operation')" class="filter-btn bg-stone-100 text-stone-600 hover:bg-stone-200 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap" data-filter="operation">操作 (Q51-75)</button>
+                    <button onclick="app.filter('advanced')" class="filter-btn bg-stone-100 text-stone-600 hover:bg-stone-200 px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap" data-filter="advanced">応用 (Q76-100)</button>
+                </div>
+            </header>
+
+            <div class="relative sticky top-[4.5rem] z-40">
+                <input type="text" id="searchInput" placeholder="例: セレクタ, チラつき, ABテスト, GTM..." 
+                       class="w-full pl-12 pr-4 py-3 bg-white border border-stone-200 rounded-xl shadow-sm focus:ring-2 focus:ring-stone-400 focus:border-stone-400 outline-none transition-all">
+                <div class="absolute left-4 top-3.5 text-stone-400">
+                    <span class="text-xl">🔍</span>
+                </div>
+            </div>
+
+            <div id="exploreList" class="space-y-4">
+                <!-- Cards injected via JS -->
+            </div>
+            
+            <div id="emptyState" class="hidden text-center py-20 text-stone-400">
+                <p class="text-lg">条件に一致する問題が見つかりませんでした。</p>
+            </div>
+        </div>
+
+        <!-- QUIZ -->
+        <div id="view-quiz" class="hidden fade-in max-w-3xl mx-auto">
+            <div id="quiz-intro" class="text-center py-12 space-y-6">
+                <div class="bg-white p-10 rounded-3xl shadow-sm border border-stone-200">
+                    <div class="text-5xl mb-6">📝</div>
+                    <h2 class="text-3xl font-bold text-stone-800">理解度セルフチェック</h2>
+                    <p class="text-stone-600 max-w-md mx-auto">100問のライブラリから、10問をランダムに出題します。回答後に表示される解説を読んで知識を深めましょう。</p>
+                    <button onclick="app.startQuiz()" class="mt-10 bg-stone-800 text-white px-10 py-4 rounded-xl font-bold hover:bg-stone-900 transition-all shadow-xl hover:-translate-y-1">
+                        テストを開始する
+                    </button>
+                </div>
+            </div>
+
+            <div id="quiz-active" class="hidden space-y-6">
+                <div class="flex justify-between items-end">
+                    <div class="text-xs font-bold text-stone-400 uppercase tracking-widest" id="quiz-progress-label">Question 1 of 10</div>
+                    <div class="text-xs font-bold text-stone-400" id="quiz-score-live">Score: 0</div>
+                </div>
+                <div class="w-full bg-stone-200 rounded-full h-1.5 overflow-hidden">
+                    <div id="quiz-progress-bar" class="bg-stone-800 h-full transition-all duration-500" style="width: 10%"></div>
+                </div>
+
+                <div class="bg-white p-6 md:p-10 rounded-3xl shadow-sm border border-stone-100">
+                    <div class="flex items-start gap-4 mb-8">
+                        <span id="quiz-q-num" class="bg-stone-100 text-stone-500 text-xs font-black w-10 h-10 flex items-center justify-center rounded-lg shrink-0">1</span>
+                        <h3 id="quiz-q-text" class="text-xl font-bold text-stone-800 leading-snug">...</h3>
+                    </div>
+
+                    <div id="quiz-options" class="grid grid-cols-1 gap-3">
+                        <!-- Options injected via JS -->
+                    </div>
+                </div>
+
+                <div id="quiz-feedback" class="hidden bg-stone-50 rounded-2xl border-l-8 border-stone-800 p-8 fade-in shadow-inner">
+                    <div class="flex items-center gap-3 mb-4">
+                        <span id="feedback-icon" class="text-2xl"></span>
+                        <h4 class="font-bold text-lg text-stone-800">解説</h4>
+                    </div>
+                    <p id="feedback-text" class="text-stone-700 leading-relaxed mb-6"></p>
+                    <button onclick="app.nextQuestion()" class="bg-stone-800 text-white px-8 py-3 rounded-lg font-bold hover:bg-stone-700 transition-colors w-full md:w-auto md:float-right">
+                        次へ進む
+                    </button>
+                    <div class="clear-both"></div>
+                </div>
+            </div>
+
+            <div id="quiz-result" class="hidden text-center py-10 fade-in">
+                <div class="bg-white p-10 rounded-3xl shadow-sm border border-stone-200">
+                    <h2 class="text-3xl font-bold text-stone-800 mb-2">テスト終了！</h2>
+                    <p class="text-stone-500 mb-8">今回のあなたのスコアです</p>
+                    <div class="inline-block relative">
+                        <div class="text-7xl font-black text-stone-800" id="final-score-text">0/10</div>
+                        <div class="mt-4 text-lg font-medium text-stone-600" id="result-message">Great job!</div>
+                    </div>
+                    <div class="mt-12 flex flex-col md:flex-row justify-center gap-4">
+                        <button onclick="app.startQuiz()" class="bg-stone-800 text-white px-8 py-3 rounded-xl font-bold hover:bg-stone-900 transition-all shadow-md">
+                            もう一度挑戦する
+                        </button>
+                        <button onclick="app.navigate('dashboard')" class="bg-stone-50 text-stone-600 border border-stone-200 px-8 py-3 rounded-xl font-bold hover:bg-stone-100 transition-all">
+                            概要に戻る
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="bg-white border-t border-stone-100 py-10">
+        <div class="max-w-7xl mx-auto px-4 text-center space-y-4">
+            <p class="text-stone-400 text-sm">KARTE Blocks 100問100答ラーニングハブ</p>
+            <div class="flex justify-center gap-6 text-2xl grayscale opacity-30">
+                <span>🧱</span><span>📈</span><span>🔄</span><span>🎯</span>
+            </div>
+        </div>
+    </footer>
+
+<script>
+/**
+ * DATA STORAGE
+ * Incorporating all 100 questions provided in the Canvas source.
+ */
+const questionsData = [
+    { questionNumber: 1, category: 'basic', question: "KARTE Blocksが提唱している、サイトをブロック単位で管理する概念を何と呼びますか？", answerOptions: [{ text: "BMS (Block Management System)", isCorrect: true, rationale: "サイトの要素をブロックとして扱い、更新・評価・改善を行う仕組みを指します。" }, { text: "CMS (Content Management System)", isCorrect: false, rationale: "CMSはサイト全体のコンテンツ管理を指しますが、Blocksは既存サイトの部分的な管理に特化しています。" }, { text: "LMS (Learning Management System)", isCorrect: false, rationale: "LMSは学習管理システムのことであり、ウェブサイト管理の用語ではありません。" }, { text: "MA (Marketing Automation)", isCorrect: false, rationale: "MAはマーケティング施策の自動化を指し、Blocksのようなサイト構造の管理とは異なります。" }], hint: "Blocksという名称に関連した3文字の略称です。" },
+    { questionNumber: 2, category: 'basic', question: "KARTE Blocksを利用するために、サイトのHTMLのどの位置にタグを設置するのが推奨されますか？", answerOptions: [{ text: "<head>タグ内のなるべく上部", isCorrect: true, rationale: "サイトの書き換え（チラつき防止）をスムーズに行うため、早い段階で読み込ませる必要があります。" }, { text: "<body>タグの最下部", isCorrect: false, rationale: "最下部だと読み込みが遅くなり、本来の表示が見えてしまう「チラつき」の原因になります。" }, { text: "<footer>内", isCorrect: false, rationale: "フッター部分では実行が遅すぎて、ユーザー体験を損なう可能性があります。" }, { text: "設置場所はどこでも影響ない", isCorrect: false, rationale: "JavaScriptの実行順序が重要なため、設置場所は非常に重要です。" }], hint: "ページが表示される前に実行される必要があります。" },
+    { questionNumber: 3, category: 'basic', question: "ブロックを直感的に選択・編集するために必要なブラウザ拡張機能は何ですか？", answerOptions: [{ text: "KARTE Blocks Chrome拡張機能", isCorrect: true, rationale: "この拡張機能を使うことで、実際のサイト画面を見ながらブロックを選んで編集できます。" }, { text: "Google タグマネージャー プレビュー", isCorrect: false }, { text: "React Developer Tools", isCorrect: false }, { text: "AdBlock", isCorrect: false }], hint: "KARTE Blocks専用の公式拡張機能です。" },
+    { questionNumber: 4, category: 'basic', question: "「オリジナル」パターンのブロックがユーザーに表示されるのはどのような場合ですか？", answerOptions: [{ text: "何も変更を加えず、元のサイトの表示をそのまま出す場合", isCorrect: true, rationale: "A/Bテストの比較対象として、元の表示を残しておく設定です。" }, { text: "新しく作成した画像に差し替えた場合", isCorrect: false }, { text: "ブロックを非表示にした場合", isCorrect: false }, { text: "エラーが発生して表示できない場合", isCorrect: false }], hint: "「元々の状態」を指す言葉です。" },
+    { questionNumber: 5, category: 'basic', question: "ページを登録する際、特定のパラメータ（例：?utm_source=...）が付いたURLも同じ設定で管理したい場合に便利な指定方法は？", answerOptions: [{ text: "URLの条件で「正規表現」や「次を含む」を利用する", isCorrect: true, rationale: "動的に変わる部分を除外してページを特定するために、柔軟な条件指定が可能です。" }, { text: "すべてのURLを一つずつ手動で登録する", isCorrect: false }, { text: "URLパラメータを完全に無視するようにサイトを改修する", isCorrect: false }, { text: "登録をあきらめる", isCorrect: false }], hint: "一部が一致していればOKとするような設定方法です。" },
+    { questionNumber: 6, category: 'basic', question: "A/Bテストにおいて、各パターンの効果を測定するために設定する指標を何と呼びますか？", answerOptions: [{ text: "ゴール (Goal)", isCorrect: true, rationale: "クリックや購入完了など、施策の成功を定義する指標です。" }, { text: "セグメント", isCorrect: false }, { text: "トリガー", isCorrect: false }, { text: "イベント", isCorrect: false }], hint: "達成したい目的を英語で何と言いますか？" },
+    { questionNumber: 7, category: 'basic', question: "ブロックの書き換えによってページのデザインが崩れてしまった場合、確認すべき点は？", answerOptions: [{ text: "適用されているCSSの優先順位やセレクタの指定", isCorrect: true, rationale: "既存サイトのスタイルとBlocksで設定したスタイルが競合している可能性があります。" }, { text: "ブラウザの履歴を消去する", isCorrect: false }, { text: "PCの再起動", isCorrect: false }, { text: "ドメインの有効期限", isCorrect: false }], hint: "デザイン（スタイル）を制御しているコードは何でしょうか？" },
+    { questionNumber: 8, category: 'basic', question: "「パーソナライズ」機能を使って実現できることは？", answerOptions: [{ text: "特定のユーザー（例：再訪者のみ）にだけ別のブロックを表示する", isCorrect: true, rationale: "ユーザーの属性や行動に合わせて表示を切り替えるのがパーソナライズの核心です。" }, { text: "サイトのサーバーを高速化する", isCorrect: false }, { text: "自動で広告文を生成してSNSに投稿する", isCorrect: false }, { text: "全ユーザーに全く同じ情報を強制的に見せる", isCorrect: false }], hint: "ユーザーごとに「最適化」することを指します。" },
+    { questionNumber: 9, category: 'basic', question: "書き換えの反映速度を向上させ、チラつき（Flicker）を最小限にするために有効なタグの読み込み形式は？", answerOptions: [{ text: "同期読み込み (Synchronous)", isCorrect: true, rationale: "ブラウザがHTMLの解析を一時停止してタグを先に実行するため、書き換え後の状態を最初に見せやすくなります。" }, { text: "非同期読み込み (Asynchronous)", isCorrect: false }, { text: "遅延読み込み (Lazy Load)", isCorrect: false }, { text: "並列読み込み", isCorrect: false }], hint: "HTMLの解析と「同時に」処理を止めて実行する方式です。" },
+    { questionNumber: 10, category: 'basic', question: "KARTE Blocksで作成したブロックを、他のページでも再利用したい場合に使う機能は？", answerOptions: [{ text: "ブロックライブラリ", isCorrect: true, rationale: "作成したブロックを保存しておき、別のページや箇所で呼び出すことができます。" }, { text: "コピー＆ペースト（手動）", isCorrect: false }, { text: "外部サーバーへの書き出し", isCorrect: false }, { text: "ソースコードのダウンロード", isCorrect: false }], hint: "よく使うパーツを貯めておく「図書館」のような場所です。" },
+    { questionNumber: 11, category: 'basic', question: "A/Bテストの結果において、「信頼度」が95%を超えている場合、どのような判断が適切ですか？", answerOptions: [{ text: "統計的に有意な差があると判断し、勝敗を決定する目安にする", isCorrect: true, rationale: "偶然ではなく、施策によって差が生じた可能性が高いことを示します。" }, { text: "テストを永遠に続ける", isCorrect: false }, { text: "データをすべて破棄する", isCorrect: false }, { text: "誤差が大きすぎて信頼できないと判断する", isCorrect: false }], hint: "統計学において施策の良し悪しを判断する基準の一つです。" },
+    { questionNumber: 12, category: 'basic', question: "ブロックを編集する際、HTMLを直接書き換えるのではなく「画像」をアップロードして差し替えることは可能ですか？", answerOptions: [{ text: "可能。管理画面から画像をアップロードしてURLを差し替えられる", isCorrect: true, rationale: "ノーコード編集画面で画像のアップロードと差し替えが簡単に行えます。" }, { text: "不可能。外部サーバーの画像URLを指定する必要がある", isCorrect: false }, { text: "エンジニアに依頼しないとできない", isCorrect: false }, { text: "テキストしか変更できない", isCorrect: false }], hint: "直感的な操作でバナーの差し替えなどができます。" },
+    { questionNumber: 13, category: 'basic', question: "特定のページ（例：サンクスページ）が表示されたときに「ゴール」としてカウントしたい場合、何を設定しますか？", answerOptions: [{ text: "ページビュー（閲覧）を条件としたゴール", isCorrect: true, rationale: "特定のURLに到達したことを成功指標とする設定です。" }, { text: "クリックを条件としたゴール", isCorrect: false }, { text: "マウスオーバーを条件としたゴール", isCorrect: false }, { text: "離脱を条件としたゴール", isCorrect: false }], hint: "そのページを「見た」ことを条件にします。" },
+    { questionNumber: 14, category: 'basic', question: "ブロックの配信を開始する前に、自分だけに表示される状態で確認するための機能は？", answerOptions: [{ text: "プレビュー機能", isCorrect: true, rationale: "本番公開前に、特定のURLで変更後の表示をシミュレーションできます。" }, { text: "一斉送信機能", isCorrect: false }, { text: "履歴削除", isCorrect: false }, { text: "バックアップ作成", isCorrect: false }], hint: "下書きの状態で見栄えをチェックする機能です。" },
+    { questionNumber: 15, category: 'basic', question: "ページ上の要素を選択する際、IDやClassが変わってもズレにくい選択を行うための技術的な指定を何と呼びますか？", answerOptions: [{ text: "CSSセレクタ (CSS Selector)", isCorrect: true, rationale: "BlocksはCSSセレクタを用いて特定の要素を指定します。より堅牢な指定が推奨されます。" }, { text: "IPアドレス", isCorrect: false }, { text: "QRコード", isCorrect: false }, { text: "ファイルパス", isCorrect: false }], hint: "CSSでスタイルを当てる際に使う「ターゲット」の書き方です。" },
+    { questionNumber: 16, category: 'basic', question: "KARTE Blocksで「配信停止」ボタンを押すとどうなりますか？", answerOptions: [{ text: "ユーザーへの書き換えが止まり、サイトはオリジナルの状態に戻る", isCorrect: true, rationale: "配信を止めるだけで、サイト自体が壊れることはありません。" }, { text: "サイト全体が閲覧不能になる", isCorrect: false }, { text: "登録したブロックのデータが削除される", isCorrect: false }, { text: "サーバー代が発生しなくなる", isCorrect: false }], hint: "「書き換えをキャンセルする」というイメージです。" },
+    { questionNumber: 17, category: 'basic', question: "ブロックの編集画面で、文字の色を変更したい。どのプロパティをいじればよいですか？", answerOptions: [{ text: "color", isCorrect: true, rationale: "CSSにおいて、文字色はcolorプロパティで定義されます。" }, { text: "background-color", isCorrect: false }, { text: "font-size", isCorrect: false }, { text: "border", isCorrect: false }], hint: "一番シンプルな「色」を指す英語です。" },
+    { questionNumber: 18, category: 'basic', question: "作成したページ設定が、特定の1ページだけでなく「全ての記事ページ」に適用されるようにしたい場合、URLをどう登録すべきですか？", answerOptions: [{ text: "URLパターンにワイルドカード（*）等を使って、共通部分を指定する", isCorrect: true, rationale: "`/articles/*`のように指定することで、配下の全ページを一括管理できます。" }, { text: "トップページのURLのみ登録する", isCorrect: false }, { text: "記事ごとに1つずつ登録し、100個のページ設定を作る", isCorrect: false }, { text: "URLは空欄にする", isCorrect: false }], hint: "共通のパターンを見つけ出すのがコツです。" },
+    { questionNumber: 19, category: 'basic', question: "A/Bテストで「オリジナル 50%：新パターン 50%」で配信した場合、ユーザーはどう割り振られますか？", answerOptions: [{ text: "システムがランダムかつ均等に、ユーザーごとに固定して割り振る", isCorrect: true, rationale: "一度新パターンを見た人は、再訪時も同じパターンが見えるように制御されます。" }, { text: "アクセスするたびに表示が切り替わる", isCorrect: false }, { text: "午前中はオリジナル、午後は新パターンが出る", isCorrect: false }, { text: "デバイス（PC/スマホ）で半分に分かれる", isCorrect: false }], hint: "ABテストの基本は「一貫したユーザー体験」です。" },
+    { questionNumber: 20, category: 'basic', question: "KARTEの「セグメント」データをBlocksで利用するメリットは？", answerOptions: [{ text: "「購入回数が多い人」などの高度な条件で表示を出し分けられる", isCorrect: true, rationale: "KARTEの強力な解析データ（1st Party Data）をそのままBlocksのターゲット指定に使えます。" }, { text: "サイトの読み込みが速くなる", isCorrect: false }, { text: "ブロックの画像編集が自動で行われる", isCorrect: false }, { text: "ログインパスワードの管理が楽になる", isCorrect: false }], hint: "KARTEが持っている「ユーザー情報」をBlocksの条件に組み込めます。" },
+    { questionNumber: 21, category: 'basic', question: "複雑な構造のサイトで、要素が一意に特定できない場合、Blocksの「CSSセレクタ」エディタで推奨される対応は？", answerOptions: [{ text: "nth-of-typeなど、構造的に強いセレクタを手動で指定する", isCorrect: true, rationale: "自動生成されたセレクタが不安定な場合、手動でユニークな指定に修正することで、誤作動を防げます。" }, { text: "すべての要素に!importantを付与する", isCorrect: false }, { text: "サイトのHTML構造自体を書き換える", isCorrect: false }, { text: "諦めて画像で隠す", isCorrect: false }], hint: "エンジニアがCSSを書く際に行う「より詳細な指定」のことです。" },
+    { questionNumber: 22, category: 'basic', question: "Shadow DOM（シャドウDOM）内の要素をKARTE Blocksで直接書き換えることは可能ですか？", answerOptions: [{ text: "原則不可能（Blocksの標準タグではアクセスできない）", isCorrect: true, rationale: "Shadow DOMは外部からのアクセスを遮断する仕組みのため、標準の書き換え機能では手が届きません。" }, { text: "設定をオンにすれば自動で書き換えられる", isCorrect: false }, { text: "Chrome拡張機能があれば可能", isCorrect: false }, { text: "簡単に可能", isCorrect: false }], hint: "Webコンポーネントにおける「カプセル化」の概念です。" },
+    { questionNumber: 23, category: 'basic', question: "ブロックの「スクリプト実行」機能において、コードを記述する際のスコープ（範囲）はどうなっていますか？", answerOptions: [{ text: "グローバルスコープ（window直下）で実行される", isCorrect: true, rationale: "既存サイトの既存変数や関数にアクセスできるよう、グローバルで実行されます。" }, { text: "Blocks独自の閉じたスコープで実行される", isCorrect: false }, { text: "Node.jsのサーバーサイドで実行される", isCorrect: false }, { text: "iframe内で実行される", isCorrect: false }], hint: "サイト既存のJavaScriptと連携するための仕様です。" },
+    { questionNumber: 24, category: 'basic', question: "動的なSPA（Single Page Application）で、ページ遷移時にブロックを再配信したい場合に設定する項目は？", answerOptions: [{ text: "「URLの変更を監視して再配信する」を有効にする", isCorrect: true, rationale: "SPAは物理的なページ遷移がないため、URLの擬似的な変更を検知して再度ブロックを当てる必要があります。" }, { text: "F5キーを自動で押すスクリプトを書く", isCorrect: false }, { text: "各遷移先でリダイレクトをかける", isCorrect: false }, { text: "何もしなくても自動で反映される", isCorrect: false }], hint: "画面遷移を検知するための設定です。" },
+    { questionNumber: 25, category: 'basic', question: "ブロック編集で「スクリプト」を追加した際、実行タイミングを「ブロック表示時」にした場合、どのタイミングで発火しますか？", answerOptions: [{ text: "対象の要素が書き換わり、DOMに反映された直後", isCorrect: true, rationale: "書き換えが終わった要素に対してJavaScriptの処理（イベント付与など）を行いたい場合に最適です。" }, { text: "ページ全体の読み込みが完了した（window.onload）時", isCorrect: false }, { text: "ユーザーがブロックをクリックした時", isCorrect: false }, { text: "サーバーがリクエストを受け取った時", isCorrect: false }], hint: "「書き換えの完了」に合わせたタイミングです。" },
+    { questionNumber: 26, category: 'tech', question: "CSSの「!important」をBlocksのスタイル設定で使用すべきなのはどんな時ですか？", answerOptions: [{ text: "既存サイトのCSSが強力で、Blocksの設定が上書きされてしまう時", isCorrect: true, rationale: "既存サイトのスタイル優先度が高い場合、!importantを使うことで強制的にBlocksの設定を優先させます。" }, { text: "常に使うことが推奨されている", isCorrect: false }, { text: "テキストを変更したい時だけ使う", isCorrect: false }, { text: "ブラウザの互換性を高める時", isCorrect: false }], hint: "スタイルの「優先順位の競合」を解決する手段です。" },
+    { questionNumber: 27, category: 'tech', question: "「オリジナル」パターンの要素を消さずに、その直前に新しいブロックを「挿入」したい場合、どの操作を選びますか？", answerOptions: [{ text: "挿入（Before）", isCorrect: true, rationale: "既存の要素を維持したまま、新しいコンテンツを追加するのに適した機能です。" }, { text: "置換（Replace）", isCorrect: false }, { text: "追加（Append）", isCorrect: false }, { text: "非表示（Hidden）", isCorrect: false }], hint: "「入れ替える」のではなく「前に置く」操作です。" },
+    { questionNumber: 28, category: 'tech', question: "A/Bテストで「勝者パターンの固定」を行うと、どうなりますか？", answerOptions: [{ text: "テストを終了し、100%のユーザーに勝者パターンを表示させる", isCorrect: true, rationale: "検証が完了した後に、最も効果が高かったものを全ユーザーに適用する標準的な流れです。" }, { text: "オリジナルの状態にリセットする", isCorrect: false }, { text: "翌月からまた新しいテストが自動で始まる", isCorrect: false }, { text: "配信を完全に停止する", isCorrect: false }], hint: "「改善した状態」を正式な表示にすることです。" },
+    { questionNumber: 29, category: 'tech', question: "KARTE Blocksの配信における「除外URL」設定の役割は？", answerOptions: [{ text: "特定のパターンに合致するURLの中でも、書き換えを行いたくないページを指定する", isCorrect: true, rationale: "「ブログ全件に適用したいが、特定の1記事だけは除外したい」という場合に有効です。" }, { text: "そのドメインからBlocksを完全に削除する", isCorrect: false }, { text: "競合他社のアクセスをブロックする", isCorrect: false }, { text: "Googleのクローラーを拒否する", isCorrect: false }], hint: "「ここだけは配信したくない」という例外を作る機能です。" },
+    { questionNumber: 30, category: 'tech', question: "ブロックの表示が完了した際にGoogle Analyticsにイベントを送りたい。どこにコードを書きますか？", answerOptions: [{ text: "ブロックの「スクリプト」編集欄", isCorrect: true, rationale: "JavaScriptを記述できるため、GAの`gtag`コマンドなどを発行して計測が可能です。" }, { text: "サイトの共通CSS", isCorrect: false }, { text: "ドメイン設定画面", isCorrect: false }, { text: "ブラウザのコンソール", isCorrect: false }], hint: "「動作」を制御する場所に書きます。" },
+    { questionNumber: 31, category: 'tech', question: "KARTE Blocksでの「ブロックの非表示」は、具体的に何が行われていますか？", answerOptions: [{ text: "対象要素に `display: none !important;` などのスタイルを当てている", isCorrect: true, rationale: "HTMLから削除するのではなく、ブラウザ上で見えないようにスタイル制御をしています。" }, { text: "HTMLサーバーからデータを消している", isCorrect: false }, { text: "要素を透明（opacity: 0）にしているだけ", isCorrect: false }, { text: "文字の色を背景と同じにしている", isCorrect: false }], hint: "CSSで「表示しない」ための代表的なプロパティです。" },
+    { questionNumber: 32, category: 'tech', question: "タグの同期読み込みによる「チラつき防止」が効かない場合、最初に疑うべき原因は？", answerOptions: [{ text: "タグの設置位置が低すぎる（</body>直前など）", isCorrect: true, rationale: "ブラウザがタグを読み込む前にHTMLを表示してしまうため、書き換えが後手に回ります。" }, { text: "画像サイズが大きすぎる", isCorrect: false }, { text: "スマホで見ているから", isCorrect: false }, { text: "Wi-Fiが遅い", isCorrect: false }], hint: "「いつ実行されるか」は「どこに書かれているか」で決まります。" },
+    { questionNumber: 33, category: 'tech', question: "ブロックライブラリに保存した「ボタン」ブロックを修正した場合、それを引用している全てのページはどうなりますか？", answerOptions: [{ text: "リンクされている全てのページで、変更が自動で反映される", isCorrect: true, rationale: "一元管理のメリットであり、1箇所の修正で多ページを一括更新できます。" }, { text: "各ページで再保存ボタンを押さないと反映されない", isCorrect: false }, { text: "各ページからリンクが外れてしまう", isCorrect: false }, { text: "新しく作成されたページにしか反映されない", isCorrect: false }], hint: "共通パーツを管理する目的を思い出してください。" },
+    { questionNumber: 34, category: 'tech', question: "「クリックゴール」を設定した際、計測されない場合がある。考えられる技術的な理由は？", answerOptions: [{ text: "クリック時に別ページに遷移し、イベント送信前にページが消えてしまった", isCorrect: true, rationale: "遷移が早すぎると計測が間に合わないことがあります。`beacon`オプションなどの検討が必要です。" }, { text: "マウスではなくキーボードで操作したから", isCorrect: false }, { text: "ブラウザが最新ではない", isCorrect: false }, { text: "クリックする場所が小さすぎる", isCorrect: false }], hint: "「計測データの送信」と「ページ遷移」の速さの関係です。" },
+    { questionNumber: 35, category: 'tech', question: "KARTE Blocksの「プレビュー」で、正しく書き換え後の表示が出ない場合に試すべきことは？", answerOptions: [{ text: "ブラウザのシークレットモードで確認する", isCorrect: true, rationale: "既存のキャッシュや他のプラグインの干渉を排除して確認できます。" }, { text: "PCを買い換える", isCorrect: false }, { text: "プレビュー用URLをSNSで共有する", isCorrect: false }, { text: "何もしないで待つ", isCorrect: false }], hint: "「まっさらな環境」で試す手法です。" },
+    { questionNumber: 36, category: 'tech', question: "ブロックのHTML編集において、自作のCSSクラス名を付与することは可能ですか？", answerOptions: [{ text: "可能。HTMLの `class=\"...\"` に追記できる", isCorrect: true, rationale: "HTMLを自由に触れるため、独自のクラスを付けてBlocks内のCSSエディタで制御可能です。" }, { text: "不可能。システムが自動付与するクラスしか使えない", isCorrect: false }, { text: "外部ファイルから読み込む場合のみ可能", isCorrect: false }, { text: "エンジニアプラン限定の機能", isCorrect: false }], hint: "HTML編集の自由度についての質問です。" },
+    { questionNumber: 37, category: 'tech', question: "「ページ全体の書き換え」ではなく「特定の位置に追記」をしたい。CSSセレクタはどう選ぶべき？", answerOptions: [{ text: "追記したい場所のすぐ近くにある目印となる要素を選ぶ", isCorrect: true, rationale: "その要素に対して「Before（前）」や「After（後）」を指定することで、適切な位置に挿入できます。" }, { text: "<body>タグを丸ごと選ぶ", isCorrect: false }, { text: "全く関係ない要素を選ぶ", isCorrect: false }, { text: "何も選ばない", isCorrect: false }], hint: "「どこを基準にするか」を考えます。" },
+    { questionNumber: 38, category: 'tech', question: "セグメント連携で「過去30日間に購入した人」を対象にする場合、情報の鮮度はどう決まりますか？", answerOptions: [{ text: "KARTEの解析基盤でリアルタイムに計算された最新の状態", isCorrect: true, rationale: "KARTEのリアルタイム解析の結果がBlocksにも即座に反映されます。" }, { text: "前日の夜間にバッチ処理されたデータ", isCorrect: false }, { text: "1週間ごとの集計データ", isCorrect: false }, { text: "ユーザーが自己申告したデータのみ", isCorrect: false }], hint: "KARTEの大きな特徴の一つである「速度」です。" },
+    { questionNumber: 39, category: 'tech', question: "ブロック内のボタンに `onclick` イベントを直接HTMLで記述することは可能ですか？", answerOptions: [{ text: "可能。標準的なHTMLとして記述できる", isCorrect: true, rationale: "`<button onclick=\"console.log('click')\">` のように直接記述して動作させることができます。" }, { text: "セキュリティ上、自動で削除される", isCorrect: false }, { text: "Blocksのスクリプト欄に書かないと動かない", isCorrect: false }, { text: "別ドメインへのリンク以外は禁止", isCorrect: false }], hint: "HTMLエディタの自由度に関する質問です。" },
+    { questionNumber: 40, category: 'tech', question: "作成したブロックの設定を誤って削除してしまった。復元する方法はありますか？", answerOptions: [{ text: "「変更履歴（バージョン）」機能から過去の状態に戻せる", isCorrect: true, rationale: "保存のたびに履歴が残るため、ミスをしても過去の特定時点に戻すことが可能です。" }, { text: "一度消すと二度と戻らない", isCorrect: false }, { text: "サポートに電話してバックアップを依頼するしかない", isCorrect: false }, { text: "Googleキャッシュから探す", isCorrect: false }], hint: "「バックアップ」や「バージョン管理」の呼び名です。" },
+    { questionNumber: 41, category: 'tech', question: "ブロックの書き換えによってCLS（Cumulative Layout Shift）が悪化する場合の対策は？", answerOptions: [{ text: "書き換え後のブロックの高さをあらかじめCSSで確保しておく", isCorrect: true, rationale: "中身が空から画像に変わる際にガクンと動くのを防ぐため、領域（高さ）を予約しておくのが定石です。" }, { text: "画像をすべてgifアニメにする", isCorrect: false }, { text: "すべてのテキストを削除する", isCorrect: false }, { text: "遅延読み込みを解除する", isCorrect: false }], hint: "ページ読み込み時に「ガクッと動く」のを防ぐ方法です。" },
+    { questionNumber: 42, category: 'tech', question: "特定の時間帯（例：深夜のみ）にバナーを出すことは可能ですか？", answerOptions: [{ text: "可能。配信スケジュールの設定で曜日や時間を指定できる", isCorrect: true, rationale: "キャンペーン期間だけでなく、特定の時間枠での出し分けが標準機能で備わっています。" }, { text: "不可能。手動でON/OFFを切り替える必要がある", isCorrect: false }, { text: "エンジニアがサーバーで時刻判定を行う必要がある", isCorrect: false }, { text: "時差の関係で海外ではできない", isCorrect: false }], hint: "カレンダーや時計のような機能です。" },
+    { questionNumber: 43, category: 'tech', question: "KARTE Blocksがサイトに与えるパフォーマンスへの影響を最小化するための工夫は？", answerOptions: [{ text: "不要になったページ設定や配信設定をこまめに停止・削除する", isCorrect: true, rationale: "設定が増えすぎると解析対象が増えるため、整理整頓がパフォーマンス維持に繋がります。" }, { text: "1つのページに1000個のブロックを作る", isCorrect: false }, { text: "画像をすべて4K高画質にする", isCorrect: false }, { text: "毎日サーバーを再起動する", isCorrect: false }], hint: "「使っていないデータ」をどうすべきかという話です。" },
+    { questionNumber: 44, category: 'tech', question: "ブロックの書き換えルールにおいて、「正規表現」を使える箇所は？", answerOptions: [{ text: "URLの条件指定や、文字列の置換ルール", isCorrect: true, rationale: "URLの柔軟な指定や、高度な文字列操作をしたい場合にプログラマブルな指定が可能です。" }, { text: "ブロックの背景色の指定", isCorrect: false }, { text: "配信停止のパスワード", isCorrect: false }, { text: "ロゴ画像のファイル名", isCorrect: false }], hint: "文字列の「パターン」を表現する特殊な記法のことです。" },
+    { questionNumber: 45, category: 'tech', question: "スマホ実機でのみ発生するバグをデバッグしたい。最も効率的な方法は？", answerOptions: [{ text: "Chromeのデベロッパーツールでスマホエミュレート機能を使いつつプレビューする", isCorrect: true, rationale: "PC上でスマホの挙動を擬似的に再現でき、エラーの特定が容易です。" }, { text: "スマホを何台も並べて目視する", isCorrect: false }, { text: "スマホ版のサイトを閉鎖する", isCorrect: false }, { text: "占いに頼る", isCorrect: false }], hint: "開発者がよく使う「擬似スマホ」機能です。" },
+    { questionNumber: 46, category: 'tech', question: "既存サイトがjQueryを使用している場合、Blocksのスクリプト内で `$` は使えますか？", answerOptions: [{ text: "可能。既存サイトで定義されていればそのまま呼び出せる", isCorrect: true, rationale: "Blocksのスクリプトはページ上で実行されるため、サイトが読み込んでいるライブラリに相乗りできます。" }, { text: "不可能。BlocksはVanilla JS（素のJS）しか受け付けない", isCorrect: false }, { text: "別途、Blocks設定内でjQueryを読み込む必要がある", isCorrect: false }, { text: "「jQueryモード」をオンにする必要がある", isCorrect: false }], hint: "グローバルに展開されている変数についての質問です。" },
+    { questionNumber: 47, category: 'tech', question: "ブロックの画像を「遅延読み込み（lazy load）」に設定するメリットは？", answerOptions: [{ text: "初期表示時の通信量を減らし、LCPなどの指標を改善できる可能性がある", isCorrect: true, rationale: "画面外にあるブロックの画像を後で読み込むことで、サイトの初期表示速度が上がります。" }, { text: "画像がきれいになる", isCorrect: false }, { text: "画像の著作権を守れる", isCorrect: false }, { text: "古いブラウザでも表示できるようになる", isCorrect: false }], hint: "「後回しにする」ことで得られるメリットです。" },
+    { questionNumber: 48, category: 'tech', question: "A/Bテストで「オリジナル」が勝ち続けている場合、次に検討すべきアクションは？", answerOptions: [{ text: "仮説を立て直し、より大胆な変更パターンを試す", isCorrect: true, rationale: "現在の変更がユーザーに響いていないため、異なる切り口でのテストが必要です。" }, { text: "テスト機能を無効にする", isCorrect: false }, { text: "サイトを閉じる", isCorrect: false }, { text: "エンジニアを問い詰める", isCorrect: false }], hint: "PDCAの「再設計」のフェーズです。" },
+    { questionNumber: 49, category: 'tech', question: "作成したブロックの「HTML」が複雑すぎて、管理画面のエディタで編集しにくい。推奨される方法は？", answerOptions: [{ text: "外部のエディタ（VS Code等）で書いてから貼り付ける", isCorrect: true, rationale: "専門のエディタで書く方がミスも少なく、整理されたコードを作成できます。" }, { text: "コードを短くするために全てのタグを <div> にする", isCorrect: false }, { text: "スマホで編集する", isCorrect: false }, { text: "HTMLを書くのをやめる", isCorrect: false }], hint: "エンジニアがコードを書く時の「仕事のスタイル」です。" },
+    { questionNumber: 50, category: 'tech', question: "KARTE Blocksのプロジェクト内で「ドメイン」を追加・削除したい場合、どこで行いますか？", answerOptions: [{ text: "プロジェクト設定内の「ドメイン管理」", isCorrect: true, rationale: "プロジェクト単位で使用可能なドメインを管理する専用のメニューがあります。" }, { text: "ブラウザの設定", isCorrect: false }, { text: "Google検索窓", isCorrect: false }, { text: "レンタルサーバーの管理画面", isCorrect: false }], hint: "管理画面の「歯車マーク」や「設定」に関連する場所です。" },
+    { questionNumber: 51, category: 'operation', question: "「ページ全体のCSS」を一括で変更したい。どの機能を使いますか？", answerOptions: [{ text: "ページ設定内の「共通CSS」", isCorrect: true, rationale: "ブロックごとではなく、そのページ全体に適用されるスタイルを一箇所で定義できます。" }, { text: "各ブロックの個別スタイル", isCorrect: false }, { text: "ブラウザの検証ツール", isCorrect: false }, { text: "サイトのサーバー上のCSSファイル", isCorrect: false }], hint: "「共通して使いたい」時の設定箇所です。" },
+    { questionNumber: 52, category: 'operation', question: "KARTEのセグメント連携が「期待通りに動かない（出し分けされない）」場合、まず確認すべきことは？", answerOptions: [{ text: "KARTE本体のタグとBlocksのタグが同一ページで正しく動作しているか", isCorrect: true, rationale: "セグメント情報はKARTE本体から受け取るため、両方のタグが機能している必要があります。" }, { text: "パソコンのボリューム設定", isCorrect: false }, { text: "サイトのフォントサイズ", isCorrect: false }, { text: "ドメインの末尾が .com かどうか", isCorrect: false }], hint: "「情報の連携元」が動いているかチェックします。" },
+    { questionNumber: 53, category: 'operation', question: "配信条件に「デバイス：スマートフォン」を設定した場合、タブレットはどう扱われますか？", answerOptions: [{ text: "一般的には含まれない（PC扱い、もしくは別途「タブレット」設定が必要）", isCorrect: true, rationale: "User Agentの判別基準により、スマホとタブレットは区別されることが一般的です。" }, { text: "自動的にスマートフォンとして扱われる", isCorrect: false }, { text: "配信そのものがエラーになる", isCorrect: false }, { text: "半分だけスマホとして扱われる", isCorrect: false }], hint: "OSや画面サイズによる「判別」の厳密さについての質問です。" },
+    { questionNumber: 54, category: 'operation', question: "ブロックの「複製」機能を使うと何が便利ですか？", answerOptions: [{ text: "既存の成功パターンの設定を引き継いで、一部だけ変えたテスト案をすぐ作れる", isCorrect: true, rationale: "ゼロから作る手間を省き、色違いや文言違いのパターンを量産できます。" }, { text: "サイト全体のコピーサイトが作れる", isCorrect: false }, { text: "Googleの検索順位が倍になる", isCorrect: false }, { text: "サーバーの容量が増える", isCorrect: false }], hint: "「真似して作る」ことで得られるスピードのメリットです。" },
+    { questionNumber: 55, category: 'operation', question: "KARTE Blocksのタグを「GTM（Google Tag Manager）」で設置する際の注意点は？", answerOptions: [{ text: "GTM経由だと読み込みが遅くなり、チラつきが発生しやすくなるリスクがある", isCorrect: true, rationale: "GTMそのものの読み込みを待つ必要があるため、直接<head>に書くより実行が遅れます。" }, { text: "GTMでは絶対に動かない", isCorrect: false }, { text: "GTMを使うと料金が倍になる", isCorrect: false }, { text: "GTMで設置した方が必ず速くなる", isCorrect: false }], hint: "「読み込みの順番（優先順位）」に関する技術的な話です。" },
+    { questionNumber: 56, category: 'operation', question: "ブロック編集画面で「元に戻す（Undo）」ショートカットキーは？", answerOptions: [{ text: "Ctrl + Z (Macは Cmd + Z)", isCorrect: true, rationale: "一般的なソフトウェアと同様のショートカットがサポートされています。" }, { text: "Alt + F4", isCorrect: false }, { text: "Ctrl + Alt + Delete", isCorrect: false }, { text: "スペースキー", isCorrect: false }], hint: "パソコン操作の「定番」の戻る操作です。" },
+    { questionNumber: 57, category: 'operation', question: "ブロック内にYouTube動画を埋め込みたい。どうすればよいですか？", answerOptions: [{ text: "YouTubeの「共有」から埋め込みコードを取得し、BlocksのHTMLエディタに貼る", isCorrect: true, rationale: "iframe形式の埋め込みコードをそのまま貼り付けることで動画表示が可能です。" }, { text: "動画ファイルを直接Blocksにアップロードする", isCorrect: false }, { text: "YouTubeのURLを書くだけで自動で動画に変わる", isCorrect: false }, { text: "テレビ局に許可を取る", isCorrect: false }], hint: "Webサイトに動画を置く「一般的」な方法です。" },
+    { questionNumber: 58, category: 'operation', question: "KARTE Blocksが配信されていない時に、サイトに「真っ白な画面」が出た。原因として考えられるのは？", answerOptions: [{ text: "基本タグの同期読み込み設定により、タイムアウトまで表示が止まっている可能性", isCorrect: true, rationale: "同期読み込みは解析が終わるまでHTML表示を止めますが、エラーや遅延が起きると真っ白な時間が続くことがあります。" }, { text: "誰かがサイトのサーバーのプラグを抜いた", isCorrect: false }, { text: "ユーザーのモニターが壊れた", isCorrect: false }, { text: "白黒テレビで見ているから", isCorrect: false }], hint: "「表示をブロックして待つ」という仕様の副作用です。" },
+    { questionNumber: 59, category: 'operation', question: "「クリックを計測したいが、リンク先がない要素（ただの画像など）」でもゴール設定は可能ですか？", answerOptions: [{ text: "可能。任意の要素をクリックした際にゴールを発生させられる", isCorrect: true, rationale: "aタグ（リンク）である必要はなく、あらゆるDOM要素のクリックを検知可能です。" }, { text: "不可能。リンクがないとクリックとはみなされない", isCorrect: false }, { text: "JavaScriptで自作しないとできない", isCorrect: false }, { text: "有料オプションが必要", isCorrect: false }], hint: "「どこを触ったか」を自由に決められる機能です。" },
+    { questionNumber: 60, category: 'operation', question: "プロジェクトの「管理者権限」がないユーザーができないことは？", answerOptions: [{ text: "新しいドメインの追加や、プロジェクト全体の削除", isCorrect: true, rationale: "セキュリティに関わる重要な設定や破壊的な操作は、権限が制限されます。" }, { text: "ブロックのテキスト修正", isCorrect: false }, { text: "テスト結果の閲覧", isCorrect: false }, { text: "ログアウト", isCorrect: false }], hint: "「プロジェクト全体」に影響を及ぼす操作です。" },
+    { questionNumber: 61, category: 'operation', question: "配信条件の「ページURL」設定で、「ホスト名を含まない（パスのみ）」で指定するメリットは？", answerOptions: [{ text: "開発環境（stg.example.com）と本番環境（www.example.com）で同じ設定を使い回せる", isCorrect: true, rationale: "ドメイン部分を無視してパス（/contact など）が一致すれば良いため、環境移行が楽になります。" }, { text: "URLが短くなって読み込みが速くなる", isCorrect: false }, { text: "SEOに有利になる", isCorrect: false }, { text: "パスワード代わりになる", isCorrect: false }], hint: "「複数のドメイン」で同じページ構造を持っている場合の効率化です。" },
+    { questionNumber: 62, category: 'operation', question: "ブロックの「スクリプト」で外部のJavaScriptファイルを読み込むことはできますか？", answerOptions: [{ text: "可能。scriptタグを動的に生成して挿入するコードを書く", isCorrect: true, rationale: "Vanilla JSで `document.createElement('script')` を書けば外部ライブラリの利用も可能です。" }, { text: "公式機能として「外部JS読み込みボタン」がある", isCorrect: false }, { text: "セキュリティ上、外部JSの読み込みは一切禁止されている", isCorrect: false }, { text: "読み込むとサイトが必ず壊れる", isCorrect: false }], hint: "JavaScriptでできることの延長線上の質問です。" },
+    { questionNumber: 63, category: 'operation', question: "配信期間の「終了日時」を過ぎると、ブロックはどうなりますか？", answerOptions: [{ text: "自動的に配信が止まり、オリジナルの表示に戻る", isCorrect: true, rationale: "期限が切れると書き換えルールが適用されなくなるため、元に戻ります。" }, { text: "最後に表示されていた状態で固まる", isCorrect: false }, { text: "管理画面からデータが消える", isCorrect: false }, { text: "エラーページが表示される", isCorrect: false }], hint: "「予約終了」の効果についての質問です。" },
+    { questionNumber: 64, category: 'operation', question: "「複数のブロック」が同じ場所に重なって設定されている場合、どのルールが優先されますか？", answerOptions: [{ text: "管理画面上の優先順位（並び順）が高いもの", isCorrect: true, rationale: "配信設定のリストで上にあるものが優先して適用される仕組みです。" }, { text: "新しく作成されたもの", isCorrect: false }, { text: "文字数が多いもの", isCorrect: false }, { text: "全てのブロックが混ざって表示される", isCorrect: false }], hint: "「リストの上下」が持つ意味についての質問です。" },
+    { questionNumber: 65, category: 'operation', question: "CSSセレクタで `div.main > p:first-child` と指定した場合、どのような要素が対象になりますか？", answerOptions: [{ text: "class=\"main\"を持つdivの、直下にある最初のpタグ", isCorrect: true, rationale: "標準的なCSSセレクタの解釈通り、階層と順番を厳密に指定したことになります。" }, { text: "全てのpタグ", isCorrect: false }, { text: "mainという名前の画像ファイル", isCorrect: false }, { text: "サイトのメインメニュー全体", isCorrect: false }], hint: "CSSの基本的な「書き方」の知識です。" },
+    { questionNumber: 66, category: 'operation', question: "作成したブロックが「特定のブラウザ（例：IE11）」で崩れる。どう対応すべきですか？", answerOptions: [{ text: "モダンなCSSを使わず、古いブラウザでも解釈できる記述にする", isCorrect: true, rationale: "Gridや一部のFlexboxなど、古いブラウザが未対応の記法を避ける必要があります。" }, { text: "そのブラウザからのアクセスを禁止する", isCorrect: false }, { text: "Blocksのせいにせず、ブラウザをアップデートさせる", isCorrect: false }, { text: "全て画像1枚で作り変える", isCorrect: false }], hint: "「ブラウザの互換性」への対応方法です。" },
+    { questionNumber: 67, category: 'operation', question: "A/Bテストの「ゴール」に「滞在時間」を設定することはできますか？", answerOptions: [{ text: "直接の標準機能にはないが、スクリプトで一定時間後にイベントを送れば計測可能", isCorrect: true, rationale: "例えば「30秒滞在したらイベント送信」というスクリプトを書けば、それをゴールに設定できます。" }, { text: "標準機能のチェックボックス一つで可能", isCorrect: false }, { text: "絶対に不可能", isCorrect: false }, { text: "有料の「時間計測プラグイン」が必要", isCorrect: false }], hint: "「工夫次第でできること」の幅についての質問です。" },
+    { questionNumber: 68, category: 'operation', question: "ブロック内のフォームを送信した際に「入力内容」をKARTEに送ることはできますか？", answerOptions: [{ text: "可能。スクリプト内でフォームの値をイベントとして送信する", isCorrect: true, rationale: "送信ボタンのクリックイベントなどで、値をキャプチャしてKARTEに飛ばす処理を書けます。" }, { text: "不可能。個人情報保護のため禁止されている", isCorrect: false }, { text: "自動的に全ての入力内容がサーバーに保存される", isCorrect: false }, { text: "フォーム機能自体がBlocksでは使えない", isCorrect: false }], hint: "「データ収集」の柔軟性に関する質問です。" },
+    { questionNumber: 69, category: 'operation', question: "「プレビュー」を上司に確認してもらう際、KARTEのアカウントを持っていない上司でも見れますか？", answerOptions: [{ text: "可能。プレビュー共有URLを発行すれば誰でも閲覧できる", isCorrect: true, rationale: "専用のURLを送ることで、管理画面にログインできない人でも確認が可能です。" }, { text: "不可能。上司の分もアカウントを購入する必要がある", isCorrect: false }, { text: "上司のPCにBlocks拡張機能を入れれば見れる", isCorrect: false }, { text: "Zoomなどで画面共有するしかない", isCorrect: false }], hint: "「外部共有」のための機能名です。" },
+    { questionNumber: 70, category: 'operation', question: "配信対象を「初めてサイトに来た人」に限定したい。どう設定しますか？", answerOptions: [{ text: "KARTEのセグメントで「来訪回数 1回」または「未来訪」を指定する", isCorrect: true, rationale: "セグメント機能を活用することで、ユーザーの履歴に基づいたターゲティングが可能です。" }, { text: "「初めての人ですか？」というポップアップを出す", isCorrect: false }, { text: "クッキーをすべて削除するように指示する", isCorrect: false }, { text: "勘で当てる", isCorrect: false }], hint: "ユーザーの「状態」を指定する機能です。" },
+    { questionNumber: 71, category: 'operation', question: "ブロックの背景に「グラデーション」をつけたい。CSSでどう書きますか？", answerOptions: [{ text: "background: linear-gradient(...)", isCorrect: true, rationale: "標準的なCSSの記法で、Blocksのスタイルエディタでも使用可能です。" }, { text: "color: rainbow", isCorrect: false }, { text: "gradient-style: on", isCorrect: false }, { text: "背景を斜めに切った画像を作るしかない", isCorrect: false }], hint: "CSSの「線形グラデーション」を指定するプロパティです。" },
+    { questionNumber: 72, category: 'operation', question: "「オリジナル」パターンの要素を完全に隠し、代わりに全く別の場所（ヘッダー等）にブロックを出したい場合は？", answerOptions: [{ text: "元の要素を「非表示」にし、ヘッダーに別の「挿入」設定を作る", isCorrect: true, rationale: "1つの配信設定の中で、複数の要素（セレクタ）に対して異なる操作を組み合わせることができます。" }, { text: "JavaScriptで要素を移動（appendChild）させる", isCorrect: false }, { text: "サイトのHTMLを物理的に入れ替える", isCorrect: false }, { text: "不可能", isCorrect: false }], hint: "「消す」操作と「出す」操作をバラバラに行う考え方です。" },
+    { questionNumber: 73, category: 'operation', question: "配信設定の「ステータス」が「下書き」のままだとどうなりますか？", answerOptions: [{ text: "一般ユーザーには一切表示されず、保存されているだけになる", isCorrect: true, rationale: "公開（配信開始）ボタンを押すまでは、サイトには反映されません。" }, { text: "自分にだけは見えるようになる", isCorrect: false }, { text: "1時間後に勝手に公開される", isCorrect: false }, { text: "データが自動で消去される", isCorrect: false }], hint: "「準備中」の状態のことです。" },
+    { questionNumber: 74, category: 'operation', question: "A/Bテストにおいて「信頼度」が上がりにくい場合に確認すべきデータは？", answerOptions: [{ text: "「サンプルサイズ（分母）」が十分かどうか", isCorrect: true, rationale: "アクセス数が少なすぎると、統計的な有意差が出にくくなります。" }, { text: "サーバーのCPU使用率", isCorrect: false }, { text: "オフィスの室温", isCorrect: false }, { text: "ブラウザの種類", isCorrect: false }], hint: "「母数」が足りているかどうかの話です。" },
+    { questionNumber: 75, category: 'operation', question: "KARTE Blocksで「フォント」を変更したい。注意点は？", answerOptions: [{ text: "ユーザーの端末に入っていないフォントは表示されない（Webフォントが必要）", isCorrect: true, rationale: "独自のフォントを使いたい場合は、別途Google FontsなどのWebフォントを読み込む必要があります。" }, { text: "Blocksが全ての有料フォントを無料で提供している", isCorrect: false }, { text: "日本語なら何でも絶対表示される", isCorrect: false }, { text: "画像にするしかない", isCorrect: false }], hint: "「デバイスフォント」と「Webフォント」の概念です。" },
+    { questionNumber: 76, category: 'advanced', question: "ブロックの表示が遅いと感じる。まずどこを確認すべき？", answerOptions: [{ text: "ブロックに使用している画像のファイルサイズ", isCorrect: true, rationale: "巨大な画像（数MBなど）を使っていると、表示が完了するまで時間がかかります。" }, { text: "キーボードのタイピング速度", isCorrect: false }, { text: "サイトのドメインの長さ", isCorrect: false }, { text: "電気代の支払い状況", isCorrect: false }], hint: "「重いデータ」の代表格です。" },
+    { questionNumber: 77, category: 'advanced', question: "Blocksで「HTMLを書き換える」のではなく「新しいタブで開く」という動作を追加したい。どうしますか？", answerOptions: [{ text: "aタグに `target=\"_blank\"` を追記する", isCorrect: true, rationale: "標準的なHTML属性を追加するだけで、動作を変更できます。" }, { text: "「新しいタブ」という名前のブロックを作る", isCorrect: false }, { text: "ブラウザを2つ立ち上げる", isCorrect: false }, { text: "不可能", isCorrect: false }], hint: "リンクの開き方を制御する「属性名」です。" },
+    { questionNumber: 78, category: 'advanced', question: "作成したブロックの設定を「エクスポート（書き出し）」して別のプロジェクトに移せますか？", answerOptions: [{ text: "現状、自動のエクスポート機能はないので、コードを手動でコピーする必要がある", isCorrect: true, rationale: "プロジェクトをまたぐ場合は、HTML/CSS/JSの内容をコピー＆ペーストして再作成するのが一般的です。" }, { text: "USBメモリに保存して移せる", isCorrect: false }, { text: "「プロジェクト間ワープ」ボタンがある", isCorrect: false }, { text: "アカウントを統合すれば自動で移る", isCorrect: false }], hint: "「今の仕様」についての質問です。" },
+    { questionNumber: 79, category: 'advanced', question: "KARTE Blocksを使うとSEOに悪影響がありますか？", answerOptions: [{ text: "適切に使えば悪影響はないが、隠しテキストなどは避けるべき", isCorrect: true, rationale: "GoogleはJavaScriptによる書き換えを解釈できるため、ユーザー体験を損なわない限り問題ありません。" }, { text: "使うだけで必ず順位が下がる", isCorrect: false }, { text: "使うだけで必ず1位になる", isCorrect: false }, { text: "検索エンジンからはサイトが消滅する", isCorrect: false }], hint: "「Googleガイドライン」に準拠しているかどうかの話です。" },
+    { questionNumber: 80, category: 'advanced', question: "ブロック編集で「要素を選択」する際、意図した範囲より広い範囲が選ばれてしまう時の対処法は？", answerOptions: [{ text: "パンくずリストのような「階層バー」から、より深い（下層の）要素をクリックする", isCorrect: true, rationale: "編集画面下部の階層表示を使うことで、重なり合った要素から正確にターゲットを選べます。" }, { text: "目をつぶってクリックする", isCorrect: false }, { text: "モニターを拡大鏡で見る", isCorrect: false }, { text: "その要素を削除する", isCorrect: false }], hint: "「DOMツリー」を遡ったり降りたりする操作です。" },
+    { questionNumber: 81, category: 'advanced', question: "KARTE Blocksの「タグ」を誤って2重に設置してしまった場合、どうなりますか？", answerOptions: [{ text: "解析が二重に走ったり、予期せぬ挙動が発生する可能性があるため避けるべき", isCorrect: true, rationale: "1つのページに1つのタグが原則です。不具合の元になります。" }, { text: "速度が2倍になる", isCorrect: false }, { text: "何も起きない", isCorrect: false }, { text: "ボーナスポイントがもらえる", isCorrect: false }], hint: "「重複」によるトラブルの可能性についての質問です。" },
+    { questionNumber: 82, category: 'advanced', question: "「ログイン済みユーザー」にだけ特別な案内を出したい。Blocksでの条件設定は？", answerOptions: [{ text: "KARTEでログイン状態を判定するセグメントを作り、それをBlocksで指定する", isCorrect: true, rationale: "KARTE側での高度な判定条件を、Blocksの配信トリガーとしてシームレスに利用できます。" }, { text: "パスワードを入力した人全員を監視する", isCorrect: false }, { text: "ログインボタンをクリックした瞬間にのみ出す", isCorrect: false }, { text: "不特定多数に勘で配信する", isCorrect: false }], hint: "「特定の属性」を持つユーザーを絞り込む方法です。" },
+    { questionNumber: 83, category: 'advanced', question: "作成したブロックの中に、外部の計測用ピクセル（imgタグ）を入れることは可能ですか？", answerOptions: [{ text: "Possible. HTMLエディタにそのまま記述できる", isCorrect: true, rationale: "サードパーティの計測タグなどを、特定のブロックが表示された時にだけ読み込ませる運用が可能です。" }, { text: "Impossible", isCorrect: false }, { text: "Virus detection", isCorrect: false }, { text: "Vector only", isCorrect: false }], hint: "「1ピクセルの透明画像」などを使った計測手法の話です。" },
+    { questionNumber: 84, category: 'advanced', question: "A/Bテストレポートで「オリジナルが0%」と表示されている。原因としてあり得るのは？", answerOptions: [{ text: "新パターンの配信比率を100%に設定してしまった", isCorrect: true, rationale: "オリジナルの配信枠をゼロに設定すると、比較対象のデータが発生しません。" }, { text: "Unlucky word", isCorrect: false }, { text: "No access", isCorrect: false }, { text: "Author left", isCorrect: false }], hint: "「配分比率（アロケーション）」の設定を確認しましょう。" },
+    { questionNumber: 85, category: 'advanced', question: "ブロックのCSSで `z-index` を使う目的は？", answerOptions: [{ text: "要素の重なり順（前後関係）を調整して、手前に表示させるため", isCorrect: true, rationale: "既存サイトの要素に隠れてしまう場合、z-indexの値を大きくすることで最前面に持ってくることができます。" }, { text: "Transparency", isCorrect: false }, { text: "Italic", isCorrect: false }, { text: "Rotation", isCorrect: false }], hint: "「重なりの優先順位」を決める数値です。" },
+    { questionNumber: 86, category: 'advanced', question: "KARTE Blocksが動いているかどうか、ブラウザの「検証」画面で確認する方法は？", answerOptions: [{ text: "Networkタブで `blocks.js` などの通信が成功しているか見る", isCorrect: true, rationale: "ライブラリが正しく読み込まれているかを確認するのがデバッグの第一歩です。" }, { text: "Hit the screen", isCorrect: false }, { text: "Type hello", isCorrect: false }, { text: "Wait cursor color", isCorrect: false }], hint: "「通信状況」をチェックする場所です。" },
+    { questionNumber: 87, category: 'advanced', question: "「スクリプト」を使用して、ブロック内のボタンを押した時にアラートを出したい。正しいコードは？", answerOptions: [{ text: "alert('Hello!');", isCorrect: true, rationale: "標準的なJavaScriptの関数がそのまま利用可能です。" }, { text: "popup.show", isCorrect: false }, { text: "print", isCorrect: false }, { text: "speak", isCorrect: false }], hint: "JavaScriptで「警告ダイアログ」を出す命令です。" },
+    { questionNumber: 88, category: 'advanced', question: "ブロックのHTMLを編集した際、タグの閉じ忘れがあるとどうなりますか？", answerOptions: [{ text: "それ以降のデザインが大きく崩れたり、スクリプトが動かなくなる可能性がある", isCorrect: true, rationale: "HTML構造が壊れると、ブラウザが誤った解釈をしてサイト全体に影響が出ることがあります。" }, { text: "AI补完", isCorrect: false }, { text: "No save", isCorrect: false }, { text: "Text vanish", isCorrect: false }], hint: "HTMLの「構文エラー」が招く結果についての質問です。" },
+    { questionNumber: 89, category: 'advanced', question: "KARTE Blocksで「複数ページにまたがるABテスト」を一つの設定で行うことは可能ですか？", answerOptions: [{ text: "可能。URL条件にワイルドカード（*）を使えば一括でテストできる", isCorrect: true, rationale: "共通要素（バナーなど）のテストであれば一括の方が効率的です。" }, { text: "Impossible", isCorrect: false }, { text: "Result mixed", isCorrect: false }, { text: "Comma list 100", isCorrect: false }], hint: "「共通した改善」を横展開する場合の話です。" },
+    { questionNumber: 90, category: 'advanced', question: "配信条件の「優先順位」を変更するにはどうすればよいですか？", answerOptions: [{ text: "一覧画面で設定項目をドラッグ＆ドロップして並び替える", isCorrect: true, rationale: "直感的な操作で、どの施策を優先するかをコントロールできます。" }, { text: "Prefix 1.", isCorrect: false }, { text: "Remake", isCorrect: false }, { text: "Fortune", isCorrect: false }], hint: "「マウスで掴んで移動させる」操作です。" },
+    { questionNumber: 91, category: 'advanced', question: "ブロック内のテキストを、ユーザーの名前など動的な変数に置き換えることは可能ですか？", answerOptions: [{ text: "可能。KARTEが持つユーザー情報を変数として埋め込める", isCorrect: true, rationale: "「こんにちは、〇〇さん」といった、よりパーソナライズされた体験を提供できます。" }, { text: "Fixed text only", isCorrect: false }, { text: "Self input needed", isCorrect: false }, { text: "Wizard needed", isCorrect: false }], hint: "「変数（プロパティ）」の埋め込みについての質問です。" },
+    { questionNumber: 92, category: 'advanced', question: "作成したブロックの設定を「一時的にオフ」にしたい。どの操作が適切？", answerOptions: [{ text: "配信設定を「停止（アーカイブ）」するか、ステータスを下書きに戻す", isCorrect: true, rationale: "削除せずに保持したまま、サイトへの反映だけをストップさせることができます。" }, { text: "Unplug tag", isCorrect: false }, { text: "Ratio 100", isCorrect: false }, { text: "Close PC", isCorrect: false }], hint: "「一時停止」のような機能です。" },
+    { questionNumber: 93, category: 'advanced', question: "KARTE Blocksは「モバイルアプリ（ネイティブアプリ）」でも使えますか？", answerOptions: [{ text: "原則としてWebサイト用だが、アプリ内の「WebView」なら利用可能な場合がある", isCorrect: true, rationale: "ネイティブ画面は直接操作できませんが、Web技術で表示している箇所にはタグが設置可能です。" }, { text: "App only", isCorrect: false }, { text: "Impossible", isCorrect: false }, { text: "Auto pass store", isCorrect: false }], hint: "「ウェブサイト」か「ネイティブアプリ」かの違いについての質問です。" },
+    { questionNumber: 94, category: 'advanced', question: "ブロック編集で「背景画像」を指定したが、サイズが合わず繰り返されてしまう。どう修正する？", answerOptions: [{ text: "CSSに `background-size: cover;` や `background-repeat: no-repeat;` を追加する", isCorrect: true, rationale: "CSSの標準プロパティで、背景画像の広がり方や繰り返しを制御できます。" }, { text: "100 images", isCorrect: false }, { text: "100M pixel", isCorrect: false }, { text: "Solid color", isCorrect: false }], hint: "背景画像の「振る舞い」を決めるCSSの知識です。" },
+    { questionNumber: 95, category: 'advanced', question: "「オリジナル」パターンの要素を別の場所に移動させる「Move（移動）」機能はありますか？", answerOptions: [{ text: "標準の単一操作にはないが、非表示と挿入を組み合わせることで実現できる", isCorrect: true, rationale: "既存要素を消した上で、別の場所に同じ内容を出すというステップを踏みます。" }, { text: "Move tool icon", isCorrect: false }, { text: "Tilt phone", isCorrect: false }, { text: "Telekinesis", isCorrect: false }], hint: "「場所を変える」という動作をどう分解するかです。" },
+    { questionNumber: 96, category: 'advanced', question: "KARTE Blocksを導入することで「工数削減」に繋がる最大の理由は？", answerOptions: [{ text: "軽微な修正ならエンジニアのコード変更とリリースの工程をスキップできるから", isCorrect: true, rationale: "管理画面上の操作だけで即時反映できるため、開発・テスト・本番環境へのデプロイという長いサイクルを短縮できます。" }, { text: "Done for you", isCorrect: false }, { text: "No site needed", isCorrect: false }, { text: "No typing", isCorrect: false }], hint: "「リリースの流れ」の短縮についての質問です。" },
+    { questionNumber: 97, category: 'advanced', question: "ブロックの「スクリプト」編集で、エラーがあるかどうかはどうやって分かりますか？", answerOptions: [{ text: "ブラウザのデベロッパーツールの「Console」タブに赤字でエラーが出る", isCorrect: true, rationale: "JavaScriptの実行エラーはブラウザの標準的な開発者機能で確認できます。" }, { text: "Beep sound", isCorrect: false }, { text: "Smoke", isCorrect: false }, { text: "Auto vanish", isCorrect: false }], hint: "エンジニアがバグを探す時の「いつもの場所」です。" },
+    { questionNumber: 98, category: 'advanced', question: "「1つのURL」に「2つのページ設定」が適用されている時、どういう挙動になりますか？", answerOptions: [{ text: "優先順位（リストの順序）が高い方の設定が優先される", isCorrect: true, rationale: "URL条件が重複した場合でも、明確な優先度に基づいて動作が決まります。" }, { text: "Mixed", isCorrect: false }, { text: "Random", isCorrect: false }, { text: "Freeze", isCorrect: false }], hint: "「順序」がもつ重要性についての再確認です。" },
+    { questionNumber: 99, category: 'advanced', question: "ブロック内に「フォーム」を設置した場合、その送信先はどう設定すべきですか？", answerOptions: [{ text: "既存サイトの問い合わせ受け付けURLや、外部のフォームASPのURL", isCorrect: true, rationale: "Blocks自体に「メール受信機能」などはないため、データの受け皿は別途用意する必要があります。" }, { text: "KARTE HP", isCorrect: false }, { text: "Direct email", isCorrect: false }, { text: "Blank", isCorrect: false }], hint: "「データの送り先」をどこにするかという質問です。" },
+    { questionNumber: 100, category: 'advanced', question: "KARTE Blocksの学習を続ける上で、最も信頼できる情報源は？", answerOptions: [{ text: "KARTE公式の「サポートサイト」および「Update情報」", isCorrect: true, rationale: "常に最新の仕様変更やトラブルシューティング、活用事例が更新されている公式の一次ソースです。" }, { text: "Neighbor", isCorrect: false }, { text: "10 years old book", isCorrect: false }, { text: "Intuition", isCorrect: false }], hint: "「正しい答え」がいつも置いてある場所です。" }
+];
+
+/**
+ * APP ENGINE
+ */
+const app = {
+    currentView: 'dashboard',
+    filterCategory: 'all',
+    quiz: {
+        active: false,
+        queue: [],
+        index: 0,
+        score: 0,
+        currentAnswered: false
+    },
+
+    init() {
+        this.renderCharts();
+        this.renderExploreList();
+        this.setupListeners();
+    },
+
+    navigate(view) {
+        document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
+        document.getElementById(`view-${view}`).classList.remove('hidden');
+        
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('text-stone-900', 'border-stone-800'));
+        if(view !== 'quiz') {
+            const activeBtn = document.getElementById(`nav-${view}`);
+            if(activeBtn) activeBtn.classList.add('text-stone-900', 'border-stone-800');
+        }
+
+        this.currentView = view;
+        window.scrollTo(0,0);
+    },
+
+    renderCharts() {
+        // Topic Distribution
+        const topicCtx = document.getElementById('topicChart').getContext('2d');
+        new Chart(topicCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['基礎', '技術', '操作', '応用'],
+                datasets: [{
+                    data: [25, 25, 25, 25],
+                    backgroundColor: ['#d6d3c9', '#a8a29e', '#78716c', '#44403c'],
+                    borderWidth: 0,
+                    hoverOffset: 15
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { usePointStyle: true, font: { size: 12 } } }
+                }
+            }
+        });
+
+        // Skill Depth Mapping
+        const diffCtx = document.getElementById('difficultyChart').getContext('2d');
+        new Chart(diffCtx, {
+            type: 'bar',
+            data: {
+                labels: ['Q1-25', 'Q26-50', 'Q51-75', 'Q76-100'],
+                datasets: [{
+                    label: 'Concept',
+                    data: [90, 30, 20, 10],
+                    backgroundColor: '#d6d3c9',
+                    borderRadius: 4
+                }, {
+                    label: 'Implementation',
+                    data: [10, 70, 40, 40],
+                    backgroundColor: '#a8a29e',
+                    borderRadius: 4
+                }, {
+                    label: 'Troubleshooting',
+                    data: [0, 0, 40, 50],
+                    backgroundColor: '#44403c',
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { stacked: true, grid: { display: false } },
+                    y: { stacked: true, beginAtZero: true, max: 100, ticks: { display: false }, grid: { borderDash: [2, 2] } }
+                },
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 10 } }
+                }
+            }
+        });
+    },
+
+    renderExploreList() {
+        const container = document.getElementById('exploreList');
+        const query = document.getElementById('searchInput').value.toLowerCase();
+        container.innerHTML = '';
+
+        const filtered = questionsData.filter(q => {
+            const matchesCat = this.filterCategory === 'all' || q.category === this.filterCategory;
+            const matchesSearch = q.question.toLowerCase().includes(query) || q.questionNumber.toString() === query;
+            return matchesCat && matchesSearch;
+        });
+
+        if (filtered.length === 0) {
+            document.getElementById('emptyState').classList.remove('hidden');
+        } else {
+            document.getElementById('emptyState').classList.add('hidden');
+            filtered.forEach(q => {
+                const card = document.createElement('div');
+                card.className = "bg-white p-5 rounded-2xl border border-stone-100 shadow-sm hover:shadow-md transition-all cursor-pointer group";
+                card.innerHTML = `
+                    <div class="flex items-start gap-4">
+                        <span class="bg-stone-50 text-stone-400 text-[10px] font-black w-8 h-8 flex items-center justify-center rounded shrink-0 group-hover:bg-stone-100 transition-colors">Q${q.questionNumber}</span>
+                        <div class="flex-grow">
+                            <div class="text-xs font-bold text-stone-300 uppercase mb-1">${q.category}</div>
+                            <h3 class="font-bold text-stone-800 leading-snug group-hover:text-stone-600">${q.question}</h3>
+                            <div class="details hidden mt-6 pt-6 border-t border-stone-50 space-y-4 fade-in">
+                                <div class="bg-emerald-50 p-4 rounded-xl">
+                                    <div class="text-emerald-700 font-bold text-sm mb-1">正解:</div>
+                                    <div class="text-stone-800 font-medium">${q.answerOptions.find(o => o.isCorrect).text}</div>
+                                </div>
+                                <div class="bg-stone-50 p-4 rounded-xl">
+                                    <div class="text-stone-400 font-bold text-sm mb-1">解説:</div>
+                                    <div class="text-stone-600 text-sm leading-relaxed">${q.answerOptions.find(o => o.isCorrect).rationale || '解説準備中'}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="text-stone-200 text-2xl transform transition-transform group-hover:rotate-90 group-expanded:rotate-90">›</span>
+                    </div>
+                `;
+                card.onclick = () => {
+                    const details = card.querySelector('.details');
+                    const isHidden = details.classList.contains('hidden');
+                    details.classList.toggle('hidden', !isHidden);
+                    card.classList.toggle('group-expanded', isHidden);
+                };
+                container.appendChild(card);
+            });
+        }
+    },
+
+    filter(cat) {
+        this.filterCategory = cat;
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.classList.remove('active', 'bg-stone-800', 'text-white');
+            btn.classList.add('bg-stone-100', 'text-stone-600');
+            if(btn.dataset.filter === cat) {
+                btn.classList.add('active', 'bg-stone-800', 'text-white');
+                btn.classList.remove('bg-stone-100', 'text-stone-600');
+            }
+        });
+        this.renderExploreList();
+    },
+
+    setupListeners() {
+        document.getElementById('searchInput').oninput = () => this.renderExploreList();
+    },
+
+    // QUIZ ENGINE
+    startQuiz() {
+        this.quiz.active = true;
+        this.quiz.score = 0;
+        this.quiz.index = 0;
+        
+        // Shuffle and pick 10
+        const shuffled = [...questionsData].sort(() => 0.5 - Math.random());
+        this.quiz.queue = shuffled.slice(0, 10);
+
+        document.getElementById('quiz-intro').classList.add('hidden');
+        document.getElementById('quiz-result').classList.add('hidden');
+        document.getElementById('quiz-active').classList.remove('hidden');
+
+        this.renderQuizQuestion();
+    },
+
+    renderQuizQuestion() {
+        const q = this.quiz.queue[this.quiz.index];
+        this.quiz.currentAnswered = false;
+
+        document.getElementById('quiz-feedback').classList.add('hidden');
+        document.getElementById('quiz-progress-label').innerText = `Question ${this.quiz.index + 1} of 10`;
+        document.getElementById('quiz-score-live').innerText = `Score: ${this.quiz.score}`;
+        document.getElementById('quiz-progress-bar').style.width = `${((this.quiz.index + 1) / 10) * 100}%`;
+        
+        document.getElementById('quiz-q-num').innerText = q.questionNumber;
+        document.getElementById('quiz-q-text').innerText = q.question;
+
+        const optionsBox = document.getElementById('quiz-options');
+        optionsBox.innerHTML = '';
+        
+        // Randomize options display
+        const displayOptions = [...q.answerOptions].sort(() => 0.5 - Math.random());
+
+        displayOptions.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = "option-btn w-full text-left p-4 rounded-xl border border-stone-200 text-stone-700 font-medium hover:shadow-sm bg-white";
+            btn.innerText = opt.text;
+            btn.onclick = () => this.handleAnswer(btn, opt, q);
+            optionsBox.appendChild(btn);
+        });
+    },
+
+    handleAnswer(btn, opt, q) {
+        if (this.quiz.currentAnswered) return;
+        this.quiz.currentAnswered = true;
+
+        const allBtns = document.getElementById('quiz-options').querySelectorAll('.option-btn');
+        allBtns.forEach(b => b.disabled = true);
+
+        const correctOpt = q.answerOptions.find(o => o.isCorrect);
+
+        if (opt.isCorrect) {
+            btn.classList.add('correct');
+            this.quiz.score++;
+            document.getElementById('feedback-icon').innerText = '✅ 正解！';
+        } else {
+            btn.classList.add('wrong');
+            // Highlight correct one
+            allBtns.forEach(b => {
+                if (b.innerText === correctOpt.text) b.classList.add('correct');
+            });
+            document.getElementById('feedback-icon').innerText = '❌ 残念...';
+        }
+
+        document.getElementById('feedback-text').innerText = correctOpt.rationale || "正解です。";
+        document.getElementById('quiz-feedback').classList.remove('hidden');
+    },
+
+    nextQuestion() {
+        this.quiz.index++;
+        if (this.quiz.index >= 10) {
+            this.showResults();
+        } else {
+            this.renderQuizQuestion();
+        }
+    },
+
+    showResults() {
+        document.getElementById('quiz-active').classList.add('hidden');
+        document.getElementById('quiz-result').classList.remove('hidden');
+        
+        const finalScore = document.getElementById('final-score-text');
+        finalScore.innerText = `${this.quiz.score}/10`;
+
+        const msg = document.getElementById('result-message');
+        if (this.quiz.score === 10) msg.innerText = "完璧です！Blocksマスター！🏆";
+        else if (this.quiz.score >= 8) msg.innerText = "素晴らしい理解度です！👏";
+        else if (this.quiz.score >= 5) msg.innerText = "基礎はOK。さらなる高みへ！📖";
+        else msg.innerText = "まずは概要から復習しましょう。💪";
+    }
+};
+
+window.onload = () => app.init();
+</script>
+</body>
+</html>
